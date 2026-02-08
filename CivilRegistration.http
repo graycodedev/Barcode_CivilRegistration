@@ -1,0 +1,6 @@
+@CivilRegistration_HostAddress = http://localhost:5287
+
+GET {{CivilRegistration_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

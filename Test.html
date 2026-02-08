@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Iris Biometric Tester</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f0f2f5; padding: 20px; color: #333; }
+        .container { max-width: 1000px; margin: auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
+        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #eee; padding-bottom: 15px; margin-bottom: 20px; }
+        .status-badge { padding: 6px 15px; border-radius: 20px; font-weight: bold; font-size: 0.85em; }
+        .offline { background: #ffebee; color: #c62828; }
+        .online { background: #e8f5e9; color: #2e7d32; }
+        
+        .controls { display: flex; gap: 10px; margin-bottom: 25px; }
+        button { padding: 12px 24px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; transition: 0.2s; }
+        .btn-info { background: #007bff; color: white; }
+        .btn-capture { background: #28a745; color: white; }
+        button:hover { opacity: 0.9; transform: translateY(-1px); }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+
+        .result-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .image-box { border: 2px dashed #ddd; border-radius: 8px; padding: 10px; text-align: center; background: #fafafa; min-height: 250px; position: relative; }
+        .image-box img { max-width: 100%; border-radius: 4px; display: none; margin-top: 10px; }
+        .label { font-weight: bold; color: #555; margin-bottom: 10px; display: block; }
+        
+        .metadata { background: #2c3e50; color: #ecf0f1; padding: 15px; border-radius: 6px; margin-top: 20px; font-family: 'Courier New', Courier, monospace; font-size: 0.85em; overflow-x: auto; }
+        .loading-overlay { display: none; position: absolute; top:0; left:0; right:0; bottom:0; background: rgba(255,255,255,0.8); flex-direction: column; align-items: center; justify-content: center; z-index: 5; }
+        
+        .spinner { border: 4px solid #f3f3f3; border-top: 4px solid #3498db; border-radius: 50%; width: 30px; height: 30px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <div>
+            <h2 style="margin:0;">Iris Device Tester</h2>
+            <small style="color: #666;">Standard: ISO/IEC 19794-6:2011</small>
+        </div>
+        <div>
+            <span id="statusLabel" class="status-badge offline">SERVICE DISCONNECTED</span>
+        </div>
+    </div>
+
+    <div class="controls">
+        <button class="btn-info" onclick="getDeviceInfo()">1. GET DEVICE INFO</button>
+        <button class="btn-capture" id="btnCapture" onclick="captureIris()">2. CAPTURE IRIS</button>
+    </div>
+
+    <div class="result-grid">
+        <div class="image-box">
+            <span class="label">Left Eye</span>
+            <div class="loading-overlay" id="loader">
+                <div class="spinner"></div>
+                <p>Capturing...</p>
+            </div>
+            <div id="placeholderL" style="color:#999; margin-top: 100px;">No Image</div>
+            <img id="imgLeft" src="" alt="Left Iris">
+        </div>
+        <div class="image-box">
+            <span class="label">Right Eye</span>
+            <div id="placeholderR" style="color:#999; margin-top: 100px;">No Image</div>
+            <img id="imgRight" src="" alt="Right Iris">
+        </div>
+    </div>
+
+    <div style="margin-top: 20px;">
+        <strong>Quality Score: </strong><span id="qualityScore">N/A</span>
+    </div>
+
+    <div class="metadata">
+        <div style="margin-bottom: 5px; color: #3498db;">Response Metadata:</div>
+        <pre id="jsonOutput">Waiting for request...</pre>
+    </div>
+</div>
+
+<script>
+    const BASE_URL = "http://localhost:9443";
+
+    // Utility for API Calls
+    async function callApi(endpoint) {
+        try {
+            const response = await fetch(`${BASE_URL}${endpoint}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({}) // Sending empty JSON as per spec
+            });
+            const data = await response.json();
+            updateJsonOutput(data);
+            return data;
+        } catch (error) {
+            console.error("API Error:", error);
+            updateStatus(false);
+            return null;
+        }
+    }
+
+    function updateJsonOutput(data) {
+        // Truncate base64 strings for display so the box doesn't get huge
+        let displayData = JSON.parse(JSON.stringify(data));
+        if (displayData.data) {
+            if (displayData.data.lefteyeBase64) displayData.data.lefteyeBase64 = "base64_data_truncated...";
+            if (displayData.data.righteyeBase64) displayData.data.righteyeBase64 = "base64_data_truncated...";
+        }
+        document.getElementById('jsonOutput').innerText = JSON.stringify(displayData, null, 2);
+    }
+
+    function updateStatus(isOnline) {
+        const lbl = document.getElementById('statusLabel');
+        lbl.innerText = isOnline ? "SERVICE ONLINE (9443)" : "SERVICE DISCONNECTED";
+        lbl.className = isOnline ? "status-badge online" : "status-badge offline";
+    }
+
+    async function getDeviceInfo() {
+        const res = await callApi('/irisdeviceinfo');
+        if (res && res.status === "success") {
+            updateStatus(true);
+            alert(`Device: ${res.data.manufacturer} ${res.data.model}\nStatus: ${res.message}`);
+        } else {
+            alert("Failed to get device info. Is the service running?");
+        }
+    }
+
+    async function captureIris() {
+        const btn = document.getElementById('btnCapture');
+        const loader = document.getElementById('loader');
+        const imgL = document.getElementById('imgLeft');
+        const imgR = document.getElementById('imgRight');
+        const scoreLbl = document.getElementById('qualityScore');
+
+        // Reset UI
+        btn.disabled = true;
+        loader.style.display = 'flex';
+        imgL.style.display = 'none';
+        imgR.style.display = 'none';
+
+        const res = await callApi('/captureiris');
+
+        if (res && res.status === "success") {
+            // Display Images
+            // Prefixed with data:image/png;base64 as per spec requirements (PNG/JPEG)
+            imgL.src = "data:image/png;base64," + res.data.lefteyeBase64;
+            imgR.src = "data:image/png;base64," + res.data.righteyeBase64;
+            
+            imgL.style.display = 'inline-block';
+            imgR.style.display = 'inline-block';
+            document.getElementById('placeholderL').style.display = 'none';
+            document.getElementById('placeholderR').style.display = 'none';
+            
+            scoreLbl.innerText = res.data.qualityScore + " %";
+            updateStatus(true);
+        } else {
+            alert("Capture Failed: " + (res ? res.message : "Service not reachable"));
+        }
+
+        btn.disabled = false;
+        loader.style.display = 'none';
+    }
+
+    // Initial check on load
+    window.onload = () => {
+        // Try to ping service
+        callApi('/irisdeviceinfo').then(res => {
+            if(res) updateStatus(true);
+        });
+    };
+</script>
+
+</body>
+</html>
